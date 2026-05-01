@@ -1,0 +1,89 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+.venv/
+venv/
+env/
+ENV/
+backend/venv/
+pip-wheel-metadata/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node / Next.js
+node_modules/
+.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+.next/
+out/
+build/
+dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Local generated data, uploads, and caches
+data/
+uploads/
+tmp/
+temp/
+cache/
+.cache/
+*.sqlite
+*.sqlite3
+*.db
+
+# AI / speech model artifacts and generated media
+*.gguf
+*.ggml
+*.onnx
+*.pt
+*.pth
+*.safetensors
+*.bin
+*.wav
+*.mp3
+*.flac
+
+# Large third-party source/vendor checkouts
+# Remove these lines if you intentionally want to vendor these projects.
+vendor/
+backend/vendor/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Deployment/tooling
+.vercel/
+.netlify/
+*.pem

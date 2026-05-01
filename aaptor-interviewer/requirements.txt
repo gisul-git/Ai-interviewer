@@ -1,0 +1,15 @@
+fastapi
+uvicorn
+python-dotenv
+pydantic
+pydantic-settings
+motor
+pymongo
+httpx
+python-multipart
+faster-whisper
+vosk
+piper-tts
+livekit
+livekit-agents
+livekit-plugins-silero
