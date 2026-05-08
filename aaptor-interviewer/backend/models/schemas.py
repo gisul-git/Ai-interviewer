@@ -80,6 +80,34 @@ class SessionState(BaseModel):
     questions: list[Question]
     turns: list[Turn] = Field(default_factory=list)
     current_question_index: int = 0
+    follow_up_attempts: dict[str, int] = Field(default_factory=dict)
+    answers_summary: str = ""
+    answer_penalties: list[float] = Field(default_factory=list)
+    flags_per_question: list[dict] = Field(default_factory=list)
+    question_state: dict = Field(
+        default_factory=lambda: {
+            "current_question": "",
+            "base_question": "",
+            "active_prompt": "",
+            "candidate_answer": "",
+            "key_points_from_answer": [],
+            "follow_up_count": 0,
+            "probe_count": 0,
+            "max_probes": 2,
+            "unanswered": False,
+            "flags_detected": [],
+        }
+    )
+    manipulation_patterns_detected: list[str] = Field(default_factory=list)
+    depth_per_topic: dict[str, int | str] = Field(default_factory=dict)
+    question_bank: dict = Field(default_factory=dict)
+    refused_count: int = 0
+    confidential_claims: int = 0
+    dont_know_count: int = 0
+    distress_shown: bool = False
+    unanswered_questions: list[str] = Field(default_factory=list)
+    refused_questions: list[str] = Field(default_factory=list)
+    confidential_questions: list[str] = Field(default_factory=list)
     status: Literal["not_started", "in_progress", "completed"] = "not_started"
     scores: dict = Field(default_factory=dict)
     created_at: datetime = Field(default_factory=datetime.utcnow)

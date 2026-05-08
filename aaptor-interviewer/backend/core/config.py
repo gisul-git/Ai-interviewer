@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     PREWARM_TTS: bool = False
     ENABLE_SERVER_STT: bool = True
     STT_PROVIDER: str = "vosk"
+    REMOTE_STT_URL: str = ""
+    REMOTE_STT_FILE_FIELD: str = "file"
     VOSK_MODEL_PATH: str = "models/vosk/vosk-model-small-en-us-0.15"
     VOSK_SAMPLE_RATE: int = 16000
     VOSK_MAX_ALTERNATIVES: int = 0
@@ -64,6 +66,9 @@ class Settings(BaseSettings):
     VOICE_LLM_TEMPERATURE: float = 0.35
     VOICE_MAX_TOKENS: int = 80
     VOICE_TTS_PROVIDER: str = "piper"
+    REMOTE_TTS_URL: str = ""
+    REMOTE_SPEECH_TIMEOUT_SECONDS: float = 60.0
+    REMOTE_TTS_TIMEOUT_SECONDS: float = 12.0
     INTERVIEW_FAST_MODE: bool = True
     CHAT_MAX_TOKENS: int = 80
     CHAT_TEMPERATURE: float = 0.35
@@ -74,10 +79,16 @@ class Settings(BaseSettings):
     MONGODB_SERVER_SELECTION_TIMEOUT_MS: int = 3000
     MODEL_NAME: str = "llama3:8b"
     LIVEKIT_URL: str = "ws://localhost:7880"
+    LIVEKIT_SERVER_URL: str = ""
     LIVEKIT_API_KEY: str = "devkey"
     LIVEKIT_API_SECRET: str = "devsecret"
+    LIVEKIT_SETUP_TIMEOUT_SECONDS: float = 8.0
     VOICE_MODE: str = "auto"
     USE_LIVEKIT_VOICE: bool = False
+
+    @property
+    def livekit_url(self) -> str:
+        return self.LIVEKIT_SERVER_URL.strip() or self.LIVEKIT_URL
 
     model_config = SettingsConfigDict(
         env_file=(PROJECT_DIR / ".env", BACKEND_DIR / ".env"),

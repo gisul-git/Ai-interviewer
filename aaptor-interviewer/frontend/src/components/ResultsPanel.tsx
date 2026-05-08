@@ -21,10 +21,28 @@ type ScoreData = {
   missing_points: string[];
 };
 
+type SummaryScores = {
+  overall_score?: number;
+  communication_score?: number;
+  technical_score?: number;
+  confidence_score?: number;
+  relevance_score?: number;
+  depth_score?: number;
+  authenticity_score?: number;
+  recommendation?: string;
+  manipulation_patterns?: Record<string, boolean>;
+  behavioural_signals?: Record<string, number | boolean>;
+  red_flags?: string[];
+  strengths?: string[];
+  improvements?: string[];
+  summary?: string;
+};
+
 export default function ResultsPanel({ sessionId }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [scores, setScores] = useState<Record<string, ScoreData>>({});
+  const [summaryScores, setSummaryScores] = useState<SummaryScores | null>(null);
 
   useEffect(() => {
     const run = async () => {
@@ -41,6 +59,7 @@ export default function ResultsPanel({ sessionId }: Props) {
           throw new Error(data?.detail || "Failed to score interview");
         }
         setScores(data.scores || {});
+        setSummaryScores(data.summary_scores || null);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to score interview");
       } finally {
@@ -53,7 +72,13 @@ export default function ResultsPanel({ sessionId }: Props) {
   const entries = useMemo(() => Object.entries(scores), [scores]);
   const totalScore = entries.reduce((sum, [, data]) => sum + (data.score || 0), 0);
   const totalPossible = entries.length * 5;
-  const overall = totalPossible > 0 ? Math.round((totalScore / totalPossible) * 100) : 0;
+  const overall = summaryScores?.overall_score
+    ? Math.round(summaryScores.overall_score * 10)
+    : totalPossible > 0 ? Math.round((totalScore / totalPossible) * 100) : 0;
+  const activePatterns = Object.entries(summaryScores?.manipulation_patterns || {})
+    .filter(([, detected]) => detected)
+    .map(([pattern]) => pattern.replace(/_/g, " "));
+  const redFlags = summaryScores?.red_flags || [];
 
   if (loading) {
     return (
@@ -77,9 +102,63 @@ export default function ResultsPanel({ sessionId }: Props) {
         <h2 className="text-xl font-semibold text-blue-900">Interview Results</h2>
         <p className="mt-3 text-3xl font-bold text-blue-900">{overall}%</p>
         <p className="text-sm text-blue-700">
-          Overall score ({totalScore}/{totalPossible})
+          {summaryScores?.recommendation
+            ? `Recommendation: ${summaryScores.recommendation.replace(/_/g, " ")}`
+            : `Overall score (${totalScore}/${totalPossible})`}
         </p>
       </div>
+
+      {summaryScores && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          {[
+            ["Technical", summaryScores.technical_score],
+            ["Depth", summaryScores.depth_score],
+            ["Authenticity", summaryScores.authenticity_score],
+            ["Communication", summaryScores.communication_score],
+            ["Confidence", summaryScores.confidence_score],
+            ["Relevance", summaryScores.relevance_score],
+          ].map(([label, value]) => (
+            <div key={String(label)} className="rounded-lg border border-slate-200 p-4">
+              <p className="text-sm font-medium text-slate-600">{label}</p>
+              <p className="mt-1 text-2xl font-semibold text-slate-900">
+                {typeof value === "number" ? value : "-"}/10
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {summaryScores?.summary && (
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <p className="text-sm font-medium text-slate-700">Recruiter summary</p>
+          <p className="mt-2 text-sm text-slate-700">{summaryScores.summary}</p>
+        </div>
+      )}
+
+      {(activePatterns.length > 0 || redFlags.length > 0) && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
+          <p className="text-sm font-semibold text-amber-900">Recruiter-only signals</p>
+          {activePatterns.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {activePatterns.map((pattern) => (
+                <span
+                  key={pattern}
+                  className="rounded-full border border-amber-300 bg-white px-3 py-1 text-xs font-medium text-amber-800"
+                >
+                  {pattern}
+                </span>
+              ))}
+            </div>
+          )}
+          {redFlags.length > 0 && (
+            <ul className="mt-3 space-y-1 text-sm text-amber-900">
+              {redFlags.map((flag, idx) => (
+                <li key={`${flag}-${idx}`}>- {flag.replace(/_/g, " ")}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       <div className="grid gap-4">
         {entries.map(([questionId, data]) => {

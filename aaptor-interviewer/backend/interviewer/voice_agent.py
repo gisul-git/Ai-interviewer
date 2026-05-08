@@ -37,7 +37,7 @@ logger = logging.getLogger("voice-agent")
 
 def _build_tts():
     provider = settings.VOICE_TTS_PROVIDER.strip().lower()
-    if provider == "piper":
+    if provider in {"piper", "remote"}:
         return PiperTTS()
     if provider != "browser":
         logger.warning("Unknown VOICE_TTS_PROVIDER=%s; using browser TTS", provider)
@@ -208,10 +208,10 @@ def prewarm(proc: agents.JobProcess):
         activation_threshold=settings.TURN_ACTIVATION_THRESHOLD,
     )
     try:
-        from core.piper_tts import get_piper_voice
-
         if settings.PREWARM_STT:
-            if settings.STT_PROVIDER.strip().lower() == "vosk":
+            if settings.STT_PROVIDER.strip().lower() == "remote" or settings.REMOTE_STT_URL.strip():
+                logger.info("Skipping remote STT prewarm")
+            elif settings.STT_PROVIDER.strip().lower() == "vosk":
                 from core.vosk_stt import get_vosk_model
 
                 get_vosk_model()
@@ -223,8 +223,13 @@ def prewarm(proc: agents.JobProcess):
                 logger.info("Prewarmed faster-whisper STT")
 
         if settings.PREWARM_TTS:
-            get_piper_voice()
-            logger.info("Prewarmed Piper TTS")
+            if settings.VOICE_TTS_PROVIDER.strip().lower() == "remote":
+                logger.info("Skipping remote TTS prewarm")
+            else:
+                from core.piper_tts import get_piper_voice
+
+                get_piper_voice()
+                logger.info("Prewarmed Piper TTS")
     except Exception as error:
         logger.warning("Model prewarm failed: %s", error)
 
@@ -256,8 +261,8 @@ if __name__ == "__main__":
         agents.WorkerOptions(
             entrypoint_fnc=entrypoint,
             prewarm_fnc=prewarm,
-            ws_url=os.getenv("LIVEKIT_URL", "ws://localhost:7880"),
-            api_key=os.getenv("LIVEKIT_API_KEY", "devkey"),
-            api_secret=os.getenv("LIVEKIT_API_SECRET", "devsecret"),
+            ws_url=settings.livekit_url,
+            api_key=settings.LIVEKIT_API_KEY,
+            api_secret=settings.LIVEKIT_API_SECRET,
         )
     )

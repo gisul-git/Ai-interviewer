@@ -39,6 +39,16 @@ export interface ChatResponse {
   reply: string;
   is_complete: boolean;
   turn_count: number;
+  analysis?: string;
+  decision?: "STRONG" | "PARTIAL" | "WEAK" | "NO_ANSWER" | "CLARIFICATION_REQUEST";
+  action?: "FOLLOW_UP" | "REASK" | "NEXT_QUESTION" | "CLARIFY";
+  message?: string;
+  current_question?: string;
+  active_prompt?: string;
+  base_question?: string;
+  key_points_from_answer?: string[];
+  follow_up_count?: number;
+  next_question?: string;
 }
 
 export interface ScoreData {
@@ -51,4 +61,20 @@ export interface ScoreData {
 export interface ScoresResponse {
   session_id: string;
   scores: Record<string, ScoreData>;
+  summary_scores?: {
+    overall_score?: number;
+    communication_score?: number;
+    technical_score?: number;
+    confidence_score?: number;
+    relevance_score?: number;
+    depth_score?: number;
+    authenticity_score?: number;
+    recommendation?: string;
+    manipulation_patterns?: Record<string, boolean>;
+    behavioural_signals?: Record<string, number | boolean>;
+    red_flags?: string[];
+    strengths?: string[];
+    improvements?: string[];
+    summary?: string;
+  };
 }

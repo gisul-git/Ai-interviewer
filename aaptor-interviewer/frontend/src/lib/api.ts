@@ -29,6 +29,13 @@ async function fetchWithTimeout(
       ...init,
       signal: controller.signal,
     });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new Error(
+        `Request timed out after ${Math.round(timeoutMs / 1000)} seconds`
+      );
+    }
+    throw error;
   } finally {
     window.clearTimeout(timeoutId);
   }
@@ -58,7 +65,7 @@ export async function setupInterview(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(config),
-  });
+  }, 300000);
   return handleResponse<SetupResponse>(response);
 }
 
@@ -70,7 +77,7 @@ export async function sendMessage(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ session_id, message }),
-  });
+  }, 90000);
   return handleResponse<ChatResponse>(response);
 }
 
@@ -81,7 +88,7 @@ export async function scoreInterview(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ session_id }),
-  });
+  }, 90000);
   return handleResponse<ScoresResponse>(response);
 }
 
@@ -95,7 +102,7 @@ export async function transcribeAudio(
   const response = await fetchWithTimeout(`${API_BASE}/transcribe?session_id=${session_id}`, {
     method: "POST",
     body: formData,
-  }, 8000);
+  }, 45000);
   const data = await handleResponse<{ text: string }>(response);
   return data.text;
 }
@@ -103,12 +110,16 @@ export async function transcribeAudio(
 export async function synthesizeSpeech(
   session_id: string,
   text: string
-): Promise<Blob> {
+): Promise<Blob | null> {
   const response = await fetchWithTimeout(`${API_BASE}/speak`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ session_id, text }),
-  }, 10000);
+  }, 20000);
+
+  if (response.status === 204) {
+    return null;
+  }
 
   if (!response.ok) {
     let message = "Speech synthesis failed";

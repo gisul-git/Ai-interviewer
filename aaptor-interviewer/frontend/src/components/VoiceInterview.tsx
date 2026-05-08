@@ -30,6 +30,11 @@ type WavRecorder = {
   chunks: Float32Array[];
 };
 
+type AudioPlayback = {
+  audio: HTMLAudioElement;
+  url: string;
+};
+
 type BrowserSpeechRecognitionResult = {
   readonly 0: {
     transcript: string;
@@ -141,20 +146,37 @@ function InterviewRoom({
   const [isComplete, setIsComplete] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isPreparingSpeech, setIsPreparingSpeech] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [hasPlayedOpening, setHasPlayedOpening] = useState(false);
   const [micError, setMicError] = useState("");
   const [liveTranscript, setLiveTranscript] = useState("");
+  const [displayedPrompt, setDisplayedPrompt] = useState(
+    initialQuestion || "Could you begin by briefly introducing yourself?"
+  );
+  const [interviewerGuidance, setInterviewerGuidance] = useState("");
   const completeTimerRef = useRef<number | null>(null);
   const recorderRef = useRef<WavRecorder | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const browserTranscriptRef = useRef("");
   const spokenTurnsRef = useRef<Set<string>>(new Set());
   const preferredVoiceRef = useRef<SpeechSynthesisVoice | null>(null);
+  const openingPromptKeyRef = useRef("");
+  const currentAudioRef = useRef<AudioPlayback | null>(null);
+  const playbackIdRef = useRef(0);
   const useBrowserTts = process.env.NEXT_PUBLIC_VOICE_TTS_PROVIDER === "browser";
   const openingPrompt =
     `Hi ${candidateName}, I'm Alex. I'll be conducting your interview for the ${role} position today. ` +
-    `${initialQuestion || "Could you begin by briefly introducing yourself?"}`;
+    displayedPrompt;
+
+  useEffect(() => {
+    setDisplayedPrompt(
+      initialQuestion || "Could you begin by briefly introducing yourself?"
+    );
+    setInterviewerGuidance("");
+    setHasPlayedOpening(false);
+    openingPromptKeyRef.current = "";
+  }, [initialQuestion, sessionId]);
 
   useEffect(() => {
     const pickPreferredVoice = () => {
@@ -173,16 +195,42 @@ function InterviewRoom({
     };
   }, []);
 
-  const canRecord = !isComplete && !isSubmitting && !isSpeaking && hasPlayedOpening;
+  const cancelCurrentSpeechPlayback = useCallback(() => {
+    playbackIdRef.current += 1;
+    window.speechSynthesis.cancel();
+
+    const playback = currentAudioRef.current;
+    if (playback) {
+      playback.audio.pause();
+      playback.audio.src = "";
+      URL.revokeObjectURL(playback.url);
+      currentAudioRef.current = null;
+    }
+  }, []);
+
+  const stopCurrentSpeech = useCallback(() => {
+    cancelCurrentSpeechPlayback();
+    setIsPreparingSpeech(false);
+    setIsSpeaking(false);
+  }, [cancelCurrentSpeechPlayback]);
+
+  const canRecord =
+    !isComplete &&
+    !isSubmitting &&
+    !isPreparingSpeech &&
+    !isSpeaking &&
+    hasPlayedOpening;
   const statusMessage = isSubmitting
     ? "Alex is analyzing your answer..."
+    : isPreparingSpeech
+    ? "Preparing Alex's voice..."
     : isSpeaking
     ? "Alex is speaking..."
     : isRecording
     ? "Recording your answer..."
     : hasPlayedOpening
     ? "Ready for your answer"
-    : "Listen to Alex first";
+    : "Press play to hear the question";
 
   const speakInBrowser = useCallback((text: string) => {
     if (!text.trim()) return Promise.resolve();
@@ -205,45 +253,74 @@ function InterviewRoom({
 
   const speakReply = useCallback(async (text: string) => {
     if (!text.trim()) return;
-    setIsSpeaking(true);
+    stopCurrentSpeech();
+    const playbackId = playbackIdRef.current;
+    setIsPreparingSpeech(true);
     if (useBrowserTts) {
+      setIsPreparingSpeech(false);
+      setIsSpeaking(true);
       await speakInBrowser(text);
-      setIsSpeaking(false);
+      if (playbackIdRef.current === playbackId) setIsSpeaking(false);
       return;
     }
 
     try {
       const audioBlob = await synthesizeSpeech(sessionId, text);
+      if (!audioBlob) {
+        if (playbackIdRef.current !== playbackId) return;
+        setIsPreparingSpeech(false);
+        setIsSpeaking(true);
+        await speakInBrowser(text);
+        return;
+      }
+      if (playbackIdRef.current !== playbackId) return;
       const audioUrl = URL.createObjectURL(audioBlob);
       const audio = new Audio(audioUrl);
+      currentAudioRef.current = { audio, url: audioUrl };
       await new Promise<void>((resolve, reject) => {
+        audio.onplaying = () => {
+          if (playbackIdRef.current !== playbackId) return;
+          setIsPreparingSpeech(false);
+          setIsSpeaking(true);
+        };
         audio.onended = () => {
-          URL.revokeObjectURL(audioUrl);
+          if (currentAudioRef.current?.url === audioUrl) {
+            currentAudioRef.current = null;
+            URL.revokeObjectURL(audioUrl);
+          }
           resolve();
         };
         audio.onerror = () => {
-          URL.revokeObjectURL(audioUrl);
+          if (currentAudioRef.current?.url === audioUrl) {
+            currentAudioRef.current = null;
+            URL.revokeObjectURL(audioUrl);
+          }
           reject(new Error("Audio playback failed"));
         };
         void audio.play().catch(reject);
       });
     } catch (error) {
-      console.warn("Piper playback failed; falling back to browser TTS", error);
+      if (playbackIdRef.current !== playbackId) return;
+      console.warn("Server TTS playback failed; falling back to browser TTS", error);
+      setIsPreparingSpeech(false);
+      setIsSpeaking(true);
       await speakInBrowser(text);
     } finally {
-      setIsSpeaking(false);
+      if (playbackIdRef.current === playbackId) {
+        setIsPreparingSpeech(false);
+        setIsSpeaking(false);
+      }
     }
-  }, [sessionId, speakInBrowser, useBrowserTts]);
+  }, [sessionId, speakInBrowser, stopCurrentSpeech, useBrowserTts]);
 
   const playOpeningPrompt = useCallback(async () => {
+    const openingPromptKey = `${sessionId}:${openingPrompt}`;
+    if (openingPromptKeyRef.current === openingPromptKey) return;
+    openingPromptKeyRef.current = openingPromptKey;
     setMicError("");
     await speakReply(openingPrompt);
     setHasPlayedOpening(true);
-  }, [openingPrompt, speakReply]);
-
-  useEffect(() => {
-    void playOpeningPrompt();
-  }, [playOpeningPrompt]);
+  }, [openingPrompt, sessionId, speakReply]);
 
   const cleanupRecorder = useCallback(() => {
     const recorder = recorderRef.current;
@@ -313,6 +390,20 @@ function InterviewRoom({
     setMicError("");
     setLiveTranscript(trimmed);
     const response = await sendMessage(sessionId, trimmed);
+    if (response.next_question?.trim()) {
+      setDisplayedPrompt(response.next_question.trim());
+      setInterviewerGuidance(response.message?.trim() || "");
+    } else if (response.active_prompt?.trim()) {
+      setDisplayedPrompt(response.active_prompt.trim());
+      setInterviewerGuidance(response.message?.trim() || response.reply?.trim() || "");
+    } else if (response.current_question?.trim()) {
+      setDisplayedPrompt(response.current_question.trim());
+      setInterviewerGuidance(response.message?.trim() || response.reply?.trim() || "");
+    } else if (response.message?.trim()) {
+      setInterviewerGuidance(response.message.trim());
+    } else if (response.reply?.trim()) {
+      setInterviewerGuidance(response.reply.trim());
+    }
     if (response.reply) {
       spokenTurnsRef.current.add(response.reply);
       void speakReply(response.reply);
@@ -404,13 +495,13 @@ function InterviewRoom({
 
   useEffect(() => {
     return () => {
-      window.speechSynthesis.cancel();
-      setIsSpeaking(false);
+      cancelCurrentSpeechPlayback();
+      setIsPreparingSpeech(false);
       cleanupRecorder();
       cleanupBrowserRecognition();
       if (completeTimerRef.current) window.clearTimeout(completeTimerRef.current);
     };
-  }, [cleanupBrowserRecognition, cleanupRecorder]);
+  }, [cancelCurrentSpeechPlayback, cleanupBrowserRecognition, cleanupRecorder]);
 
   return (
     <div style={{ minHeight: "100vh", background: "#0f0f0f", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", fontFamily: "sans-serif", color: "white", padding: "2rem" }}>
@@ -428,8 +519,14 @@ function InterviewRoom({
       </p>
 
       <p style={{ color: "#cbd5e1", fontSize: "0.95rem", margin: "0 0 1.5rem", maxWidth: 560, textAlign: "center" }}>
-        {openingPrompt}
+        {displayedPrompt}
       </p>
+
+      {interviewerGuidance && (
+        <p style={{ color: "#93c5fd", fontSize: "0.92rem", margin: "0 0 1.5rem", maxWidth: 560, textAlign: "center" }}>
+          {interviewerGuidance}
+        </p>
+      )}
 
       <button
         type="button"
@@ -442,13 +539,24 @@ function InterviewRoom({
             void startRecording();
           }
         }}
-        disabled={isSpeaking || isSubmitting || (!hasPlayedOpening ? false : !canRecord && !isRecording)}
+        disabled={
+          isPreparingSpeech ||
+          isSpeaking ||
+          isSubmitting ||
+          (!hasPlayedOpening ? false : !canRecord && !isRecording)
+        }
         style={{
           border: "1px solid #3b82f6",
           borderRadius: 8,
           background: isRecording ? "#dc2626" : !hasPlayedOpening || canRecord ? "#2563eb" : "#374151",
           color: "white",
-          cursor: isSpeaking || isSubmitting || (!hasPlayedOpening ? false : !canRecord && !isRecording) ? "not-allowed" : "pointer",
+          cursor:
+            isPreparingSpeech ||
+            isSpeaking ||
+            isSubmitting ||
+            (!hasPlayedOpening ? false : !canRecord && !isRecording)
+              ? "not-allowed"
+              : "pointer",
           fontSize: "1rem",
           fontWeight: 600,
           marginBottom: "1rem",
@@ -456,7 +564,9 @@ function InterviewRoom({
           padding: "0.75rem 1rem",
         }}
       >
-        {isSubmitting
+        {isPreparingSpeech
+          ? "Preparing..."
+          : isSubmitting
           ? "Analyzing..."
           : isRecording
           ? "Submit answer"
@@ -578,7 +688,13 @@ export default function VoiceInterview({
   voiceMode = "manual",
   onComplete,
 }: Props) {
-  if (voiceMode === "realtime" && livekitUrl && livekitToken) {
+  const livekitConnectionKey = `${sessionId}:${livekitUrl}:${livekitToken}`;
+  const [failedLivekitConnectionKey, setFailedLivekitConnectionKey] = useState<
+    string | null
+  >(null);
+  const livekitFailed = failedLivekitConnectionKey === livekitConnectionKey;
+
+  if (voiceMode === "realtime" && livekitUrl && livekitToken && !livekitFailed) {
     return (
       <LiveKitRoom
         serverUrl={livekitUrl}
@@ -586,7 +702,10 @@ export default function VoiceInterview({
         connect={true}
         audio={true}
         video={false}
-        onError={(error) => console.error("LiveKit connection error", error)}
+        onError={(error) => {
+          console.error("LiveKit connection error", error);
+          setFailedLivekitConnectionKey(livekitConnectionKey);
+        }}
       >
         <RealtimeInterviewRoom
           sessionId={sessionId}

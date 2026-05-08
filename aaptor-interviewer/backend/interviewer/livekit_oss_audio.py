@@ -16,7 +16,6 @@ from livekit.agents.utils import audio as audio_utils
 from livekit.agents.utils.audio import calculate_audio_duration
 
 from core.config import settings
-from core.piper_tts import get_piper_sample_rate, synthesize_to_file
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +51,34 @@ def _build_silence_wav(sample_rate: int, num_channels: int, duration_ms: int = 2
             wav_file.setframerate(sample_rate)
             wav_file.writeframes(raw_frames)
         return buffer.getvalue()
+
+
+def _uses_remote_stt() -> bool:
+    return settings.STT_PROVIDER.strip().lower() == "remote" or bool(
+        settings.REMOTE_STT_URL.strip()
+    )
+
+
+def _uses_remote_tts() -> bool:
+    return settings.VOICE_TTS_PROVIDER.strip().lower() == "remote"
+
+
+def _get_tts_sample_rate() -> int:
+    if _uses_remote_tts():
+        return settings.PIPER_SAMPLE_RATE
+
+    from core.piper_tts import get_piper_sample_rate
+
+    return get_piper_sample_rate()
+
+
+def _synthesize_to_file(text: str, output_path: Path) -> None:
+    if _uses_remote_tts():
+        from core.remote_speech import synthesize_to_file
+    else:
+        from core.piper_tts import synthesize_to_file
+
+    synthesize_to_file(text, output_path)
 
 
 def _looks_like_background_fragment(text: str, audio_duration: float) -> bool:
@@ -152,10 +179,14 @@ class WhisperCppSTT(agent_stt.STT):
 
     @property
     def provider(self) -> str:
+        if _uses_remote_stt():
+            return "remote"
         return settings.STT_PROVIDER.strip().lower()
 
     @property
     def model(self) -> str:
+        if self.provider == "remote":
+            return settings.REMOTE_STT_URL
         if self.provider == "vosk":
             return settings.VOSK_MODEL_PATH
         return settings.WHISPER_MODEL
@@ -174,7 +205,12 @@ class WhisperCppSTT(agent_stt.STT):
 
         try:
             try:
-                if settings.STT_PROVIDER.strip().lower() == "vosk":
+                if _uses_remote_stt():
+                    from core.remote_speech import transcribe_audio_file
+
+                    text = transcribe_audio_file(audio_path).strip()
+                    transcription = TranscriptionResult(text=text, duration=0.0)
+                elif settings.STT_PROVIDER.strip().lower() == "vosk":
                     from core.vosk_stt import transcribe_audio_file_with_metadata
 
                     vosk_result = transcribe_audio_file_with_metadata(audio_path)
@@ -261,7 +297,7 @@ class WhisperCppSTT(agent_stt.STT):
 
 class PiperTTS(agent_tts.TTS):
     def __init__(self) -> None:
-        sample_rate = get_piper_sample_rate()
+        sample_rate = _get_tts_sample_rate()
         super().__init__(
             capabilities=agent_tts.TTSCapabilities(streaming=False),
             sample_rate=sample_rate,
@@ -270,11 +306,11 @@ class PiperTTS(agent_tts.TTS):
 
     @property
     def provider(self) -> str:
-        return "piper"
+        return "remote" if _uses_remote_tts() else "piper"
 
     @property
     def model(self) -> str:
-        return "piper"
+        return settings.REMOTE_TTS_URL if _uses_remote_tts() else "piper"
 
     def synthesize(
         self, text: str, *, conn_options: APIConnectOptions = DEFAULT_API_CONNECT_OPTIONS
@@ -294,7 +330,7 @@ class _PiperChunkedStream(agent_tts.ChunkedStream):
         try:
             try:
                 await asyncio.wait_for(
-                    asyncio.to_thread(synthesize_to_file, self.input_text, out_path),
+                    asyncio.to_thread(_synthesize_to_file, self.input_text, out_path),
                     timeout=settings.PIPER_SYNTH_TIMEOUT_SECONDS,
                 )
             except asyncio.CancelledError:

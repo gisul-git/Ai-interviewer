@@ -27,7 +27,8 @@ async def _ollama_request(path: str, payload: dict[str, Any]) -> dict[str, Any]:
         try:
             response = await client.post(url, json=payload)
         except Exception as error:
-            raise OllamaError(f"Ollama request failed: {error}") from error
+            message = str(error) or error.__class__.__name__
+            raise OllamaError(f"Ollama request failed: {message}") from error
 
     if response.status_code != 200:
         body = response.text
